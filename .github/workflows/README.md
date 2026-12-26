@@ -4,6 +4,8 @@ Overview of CI/CD for the `financial-analysis` monorepo. All install jobs use [s
 
 ## PR / push to `main` or `dev`
 
+Ordinary PR checks use fresh standard GitHub-hosted Ubuntu 24.04 runners. Workflow and CI-script changes exercise both web and MCP validation; existing application path rules still apply. Required check names and assertions stay unchanged. The dedicated manual/scheduled/deployment lanes are separate and must not register a persistent public-repo runner without a security review. The PR labeler reads trusted API metadata only; CodeQL isolates candidate path filters in a read-only job before its scoped analysis job.
+
 | Workflow                                                   | When it runs                                                                    | What it does                                                                                                                                                      |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [ci.yml](./ci.yml)                                         | Every PR; push when not doc-only `paths-ignore`                                 | Duplicates (push only), smoke, typecheck, lint, format, audit, unit tests; Playwright when web paths change; doc-only PRs skip heavy steps                        |
@@ -11,7 +13,7 @@ Overview of CI/CD for the `financial-analysis` monorepo. All install jobs use [s
 | [e2e-web.yml](./e2e-web.yml)                               | Every PR (Playwright when web paths change)                                     | **E2E smoke** — smoke-matrix on web PRs; fast pass otherwise                                                                                                      |
 | [codeql.yml](./codeql.yml)                                 | Every PR + push to `main`/`dev`                                                 | **CodeQL** — analysis when code changes; fast pass on doc-only PRs                                                                                                |
 | [mcp-policy.yml](./mcp-policy.yml)                         | Every PR + push to `main`/`dev`                                                 | **MCP policy** — focused OAuth, OIDC, capability, tenant-isolation, lifecycle, and interoperability checks; auth scripts/workflows are included in path detection |
-| [nuc-ci.yml](./nuc-ci.yml)                                 | Weekly/manual + controlled promotion PRs                                        | NUC runner smoke and same-repository `feature/promote-nuc-*` certification (optional promotion lane) |
+| [nuc-ci.yml](./nuc-ci.yml)                                 | Weekly/manual + controlled promotion PRs                                        | NUC runner smoke and same-repository `feature/promote-nuc-*` certification (optional promotion lane)                                                              |
 | [dependabot-automerge.yml](./dependabot-automerge.yml)     | Dependabot PRs                                                                  | Auto-approve + squash auto-merge for **patch** and **minor** (majors need manual review)                                                                          |
 | [pr-labeler.yml](./pr-labeler.yml)                         | Every PR                                                                        | Path-based labels (`frontend`, `backend`, `analysis`, `tools`, `github-actions`)                                                                                  |
 | [sync-labels.yml](./sync-labels.yml)                       | Push to `main` when [labels.yml](../labels.yml) changes                         | Keeps GitHub labels in sync                                                                                                                                       |
@@ -23,26 +25,26 @@ Overview of CI/CD for the `financial-analysis` monorepo. All install jobs use [s
 
 ## `main` push only
 
-| Workflow                     | Purpose                                                             |
-| ---------------------------- | ------------------------------------------------------------------- |
-| [ci.yml](./ci.yml) (Build artifacts job) | `main` push after green **Build and test** | Uploads web/worker/package build artifacts |
-| [release.yml](./release.yml) | Changesets version PR when `.changeset/*.md` exist (no npm publish) |
+| Workflow                                 | Purpose                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------- |
+| [ci.yml](./ci.yml) (Build artifacts job) | `main` push after green **Build and test**                          | Uploads web/worker/package build artifacts |
+| [release.yml](./release.yml)             | Changesets version PR when `.changeset/*.md` exist (no npm publish) |
 
 ## Scheduled / manual
 
-| Workflow                                                                 | Schedule               | Purpose                                                                                   |
-| ------------------------------------------------------------------------ | ---------------------- | ----------------------------------------------------------------------------------------- |
-| [e2e-web.yml](./e2e-web.yml)                                             | Mon 12:00 UTC          | Weekly web smoke                                                                          |
-| [coverage.yml](./coverage.yml)                                           | Mon 06:00 UTC          | Analysis + web coverage (Codecov when `CODECOV_TOKEN` is set)                             |
-| [mutation.yml](./mutation.yml)                                           | 1st of month 08:00 UTC | Analysis mutation tests                                                                   |
-| [monitor-workers-health.yml](./monitor-workers-health.yml)               | Daily                  | Workers health with bounded JSON receipt                                                  |
-| [cloudflare-boundary-smoke.yml](./cloudflare-boundary-smoke.yml)         | Hourly                 | Machine-readable health, version, MCP, storage, Agent, method, and OAuth boundary receipt |
-| [cloudflare-oauth-conformance.yml](./cloudflare-oauth-conformance.yml)   | Manual                 | Credential-free OAuth discovery, resource metadata, and dynamic registration conformance  |
-| [cloudflare-budget-conformance.yml](./cloudflare-budget-conformance.yml) | Hourly + manual        | Protected preview D1 reservation/settlement canary; no production write or enablement     |
+| Workflow                                                                 | Schedule               | Purpose                                                                                                                                   |
+| ------------------------------------------------------------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| [e2e-web.yml](./e2e-web.yml)                                             | Mon 12:00 UTC          | Weekly web smoke                                                                                                                          |
+| [coverage.yml](./coverage.yml)                                           | Mon 06:00 UTC          | Analysis + web coverage (Codecov when `CODECOV_TOKEN` is set)                                                                             |
+| [mutation.yml](./mutation.yml)                                           | 1st of month 08:00 UTC | Analysis mutation tests                                                                                                                   |
+| [monitor-workers-health.yml](./monitor-workers-health.yml)               | Daily                  | Workers health with bounded JSON receipt                                                                                                  |
+| [cloudflare-boundary-smoke.yml](./cloudflare-boundary-smoke.yml)         | Hourly                 | Machine-readable health, version, MCP, storage, Agent, method, and OAuth boundary receipt                                                 |
+| [cloudflare-oauth-conformance.yml](./cloudflare-oauth-conformance.yml)   | Manual                 | Credential-free OAuth discovery, resource metadata, and dynamic registration conformance                                                  |
+| [cloudflare-budget-conformance.yml](./cloudflare-budget-conformance.yml) | Hourly + manual        | Protected preview D1 reservation/settlement canary; no production write or enablement                                                     |
 | [cloudflare-waf-audit.yml](./cloudflare-waf-audit.yml)                   | Daily + manual         | Read-only Cloudflare WAF inventory, custom-WAF baseline gate, receipt, and issue alert; must be on the default branch for hosted dispatch |
-| [provision-clerk-oauth.yml](./provision-clerk-oauth.yml)                 | Manual                 | Dry-run or explicitly applied Clerk OIDC/OAuth application reconciliation per environment |
-| [link-clerk-user-email.yml](./link-clerk-user-email.yml)                 | Manual                 | Dry-run or confirmed same-user email association; never verifies or creates users         |
-| [monitor-r2-quotas.yml](./monitor-r2-quotas.yml)                         | Daily                  | R2 quota checks                                                                           |
+| [provision-clerk-oauth.yml](./provision-clerk-oauth.yml)                 | Manual                 | Dry-run or explicitly applied Clerk OIDC/OAuth application reconciliation per environment                                                 |
+| [link-clerk-user-email.yml](./link-clerk-user-email.yml)                 | Manual                 | Dry-run or confirmed same-user email association; never verifies or creates users                                                         |
+| [monitor-r2-quotas.yml](./monitor-r2-quotas.yml)                         | Daily                  | R2 quota checks                                                                                                                           |
 
 ## Deploy
 
