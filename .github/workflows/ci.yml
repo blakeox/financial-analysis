@@ -127,13 +127,17 @@ jobs:
     name: Build and test
     needs: gate
     if: >-
-      always() && needs.gate.result == 'success' && (
+      always() && (
         github.event_name == 'pull_request' ||
         (github.actor == 'blakeox' || github.actor == 'github-actions[bot]')
       )
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
+      - name: Require successful CI gate
+        if: needs.gate.result != 'success'
+        run: exit 1
+
       - name: NUC policy (no code execution)
         if: needs.gate.outputs.nuc_run != 'true'
         run: echo "${{ needs.gate.outputs.policy_message }}"

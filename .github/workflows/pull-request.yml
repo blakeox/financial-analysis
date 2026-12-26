@@ -158,9 +158,13 @@ jobs:
   secret-scan:
     name: Secret scan
     needs: gate
-    if: always() && needs.gate.result == 'success'
+    if: always()
     runs-on: ubuntu-24.04
     steps:
+      - name: Require successful PR gate
+        if: needs.gate.result != 'success'
+        run: exit 1
+
       - name: NUC policy (no code execution)
         if: needs.gate.outputs.nuc_run != 'true'
         run: echo "${{ needs.gate.outputs.policy_message }}"
