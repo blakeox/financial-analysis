@@ -20,6 +20,27 @@ test.describe('Site route contract', () => {
     );
   });
 
+  test('home page savings example uses end-of-month deposits', async ({ page }) => {
+    await page.goto('/');
+
+    // Compound the existing balance before each of the 240 month-end deposits.
+    let balance = 0;
+    for (let month = 0; month < 20 * 12; month += 1) {
+      balance = balance * (1 + 0.07 / 12) + 500;
+    }
+    const estimate = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 0,
+    }).format(balance);
+
+    const example = page.locator('.fa-analysis-card').filter({
+      has: page.getByText('Estimated future value', { exact: true }),
+    });
+    await expect(example.getByText(estimate, { exact: true })).toBeVisible({ timeout: 5_000 });
+    await expect(example.getByText(/contributions at the end of each month/i)).toBeVisible();
+  });
+
   test('agent page keeps a usable recovery surface when chat hydration is unavailable', async ({
     page,
   }) => {
