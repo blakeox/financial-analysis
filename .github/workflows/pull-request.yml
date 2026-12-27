@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 concurrency:
   group: pr-checks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -16,26 +15,40 @@ jobs:
   gate:
     name: PR gate
     if: github.event_name == 'pull_request'
-    runs-on: [self-hosted, dell, financial-analysis]
+    runs-on: ubuntu-24.04
     outputs:
       nuc_run: ${{ steps.policy.outputs.run }}
       policy_message: ${{ steps.policy.outputs.policy_message }}
       skip_ci: ${{ steps.policy.outputs.run == 'true' && steps.skip.outputs.skip_ci || steps.policy.outputs.skip_ci }}
       code_changed: ${{ steps.policy.outputs.run == 'true' && steps.filter.outputs.code || steps.policy.outputs.code_changed }}
     steps:
-      - name: Resolve NUC execution policy
+      - name: Resolve validation execution policy
         id: policy
         shell: bash
         env:
-          NUC_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          curl -fsSL \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            "https://api.github.com/repos/${{ github.repository }}/contents/scripts/ci/nuc-execution-policy.sh?ref=${{ github.sha }}" \
-            | jq -r .content | base64 -d > /tmp/nuc-execution-policy.sh
-          bash /tmp/nuc-execution-policy.sh
+          set -euo pipefail
+          run=true
+          message=""
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            if [[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" || "$GITHUB_ACTOR" == dependabot\[bot\] ]]; then
+              run=false
+              message="Existing fork/Dependabot policy requires separate maintainer validation."
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            case "$GITHUB_ACTOR" in
+              blakeox|github-actions\[bot\]) ;;
+              *) run=false; message="Actor is not allowed for push/dispatch validation." ;;
+            esac
+          fi
+          {
+            echo "run=$run"
+            echo "policy_message=$message"
+            echo "skip_ci=false"
+            echo "code_changed=false"
+            echo "run_e2e=false"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Report NUC policy (no checkout)
         if: steps.policy.outputs.run != 'true'
@@ -45,6 +58,7 @@ jobs:
         if: steps.policy.outputs.run == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Materialize full working tree (persistent NUC workspace)
@@ -76,7 +90,7 @@ jobs:
     name: Duplicate file check
     needs: gate
     if: always() && needs.gate.result == 'success'
-    runs-on: [self-hosted, dell, financial-analysis]
+    runs-on: ubuntu-24.04
     steps:
       - name: NUC policy (no code execution)
         if: needs.gate.outputs.nuc_run != 'true'
@@ -89,6 +103,8 @@ jobs:
       - name: Checkout
         if: needs.gate.outputs.nuc_run == 'true' && needs.gate.outputs.skip_ci != 'true' && needs.gate.outputs.code_changed == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
 
       - name: Materialize full working tree (persistent NUC workspace)
         if: needs.gate.outputs.nuc_run == 'true' && needs.gate.outputs.skip_ci != 'true' && needs.gate.outputs.code_changed == 'true'
@@ -113,11 +129,10 @@ jobs:
     name: Dependency review
     needs: gate
     if: always() && needs.gate.result == 'success'
-    runs-on: [self-hosted, dell, financial-analysis]
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: write
-      security-events: write
     steps:
       - name: NUC policy (no code execution)
         if: needs.gate.outputs.nuc_run != 'true'
@@ -130,6 +145,8 @@ jobs:
       - name: Checkout
         if: needs.gate.outputs.nuc_run == 'true' && needs.gate.outputs.skip_ci != 'true' && needs.gate.outputs.code_changed == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
 
       - name: Dependency review
         if: needs.gate.outputs.nuc_run == 'true' && needs.gate.outputs.skip_ci != 'true' && needs.gate.outputs.code_changed == 'true'
@@ -141,10 +158,13 @@ jobs:
   secret-scan:
     name: Secret scan
     needs: gate
-    if: always() && needs.gate.result == 'success'
-    # TruffleHog invokes Docker; keep on hosted runners until Dell runner is in the docker group.
-    runs-on: ubuntu-latest
+    if: always()
+    runs-on: ubuntu-24.04
     steps:
+      - name: Require successful PR gate
+        if: needs.gate.result != 'success'
+        run: exit 1
+
       - name: NUC policy (no code execution)
         if: needs.gate.outputs.nuc_run != 'true'
         run: echo "${{ needs.gate.outputs.policy_message }}"
@@ -157,6 +177,7 @@ jobs:
         if: needs.gate.outputs.nuc_run == 'true' && needs.gate.outputs.skip_ci != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Materialize full working tree (persistent NUC workspace)

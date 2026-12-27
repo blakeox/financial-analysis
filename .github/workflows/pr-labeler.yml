@@ -1,7 +1,7 @@
 name: PR labeler
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -10,44 +10,31 @@ permissions:
 
 jobs:
   label:
-    if: github.event_name == 'pull_request'
-    runs-on: [self-hosted, dell, financial-analysis]
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
     steps:
-      - name: Resolve NUC execution policy
-        id: policy
+      - name: Apply path-based labels from PR metadata (no checkout)
         shell: bash
         env:
-          NUC_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          curl -fsSL \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            "https://api.github.com/repos/${{ github.repository }}/contents/scripts/ci/nuc-execution-policy.sh?ref=${{ github.sha }}" \
-            | jq -r .content | base64 -d > /tmp/nuc-execution-policy.sh
-          bash /tmp/nuc-execution-policy.sh
-
-      - name: Report NUC policy (no checkout)
-        if: steps.policy.outputs.run != 'true'
-        run: echo "${{ steps.policy.outputs.policy_message }}"
-
-      - name: Checkout
-        if: steps.policy.outputs.run == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
-        with:
-          fetch-depth: 0
-
-      - name: Materialize full working tree (persistent NUC workspace)
-        if: steps.policy.outputs.run == 'true'
-        shell: bash
-        run: |
-          git sparse-checkout disable 2>/dev/null || true
-          git checkout-index -a -f
-          git config --local --unset-all extensions.partialClone 2>/dev/null || true
-          git config --local --unset-all remote.origin.promisor 2>/dev/null || true
-          git config --local --unset-all remote.origin.partialclonefilter 2>/dev/null || true
-          test -f .github/actions/pr-path-labeler/action.yml
-
-      - name: Apply path-based labels
-        if: steps.policy.outputs.run == 'true'
-        uses: ./.github/actions/pr-path-labeler
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
+          declare -A labels=()
+          while IFS= read -r f; do
+            case "$f" in
+              apps/web/*|packages/ui/*) labels[frontend]=1 ;;
+              workers/*) labels[backend]=1 ;;
+              packages/analysis/*) labels[analysis]=1 ;;
+              packages/tools/*) labels[tools]=1 ;;
+              .github/workflows/*|.github/actions/*) labels[github-actions]=1 ;;
+            esac
+          done <<< "$files"
+          if [[ ${#labels[@]} -eq 0 ]]; then
+            echo "No path labels to apply."
+            exit 0
+          fi
+          printf '%s\n' "${!labels[@]}" | jq -R . | jq -s '{labels: .}' |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels" --input -

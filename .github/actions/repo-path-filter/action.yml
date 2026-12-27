@@ -37,7 +37,9 @@ runs:
           exit 0
         fi
 
-        mapfile -t files < <(git diff --name-only "$BASE" HEAD)
+        changes=$(mktemp)
+        trap 'rm -f "$changes"' EXIT
+        git diff --name-only -z "$BASE" HEAD > "$changes"
 
         code=false
         web=false
@@ -56,6 +58,7 @@ runs:
         }
         is_web_path() {
           local f="$1"
+          [[ "$f" == .github/workflows/* || "$f" == .github/actions/* || "$f" == scripts/ci/* || "$f" == .github/path-filters.yml ]] && return 0
           [[ "$f" == apps/web/* ]] && return 0
           [[ "$f" == packages/ui/* ]] && return 0
           [[ "$f" == packages/analysis/* ]] && return 0
@@ -66,6 +69,7 @@ runs:
         }
         is_mcp_path() {
           local f="$1"
+          [[ "$f" == .github/workflows/* || "$f" == .github/actions/* || "$f" == scripts/ci/* || "$f" == .github/path-filters.yml ]] && return 0
           [[ "$f" == packages/tools/src/* ]] && return 0
           [[ "$f" == workers/api/src/index.ts ]] && return 0
           [[ "$f" == workers/api/src/types.ts ]] && return 0
@@ -97,7 +101,7 @@ runs:
           return 1
         }
 
-        for f in "${files[@]}"; do
+        while IFS= read -r -d '' f; do
           if ! is_doc_only "$f"; then
             code=true
           fi
@@ -107,7 +111,7 @@ runs:
           if is_mcp_path "$f"; then
             mcp=true
           fi
-        done
+        done < "$changes"
 
         echo "code=$code" >> "$GITHUB_OUTPUT"
         echo "web=$web" >> "$GITHUB_OUTPUT"

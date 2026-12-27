@@ -12,6 +12,10 @@ code:
   - '!SECURITY.md'
 
 web:
+  - '.github/workflows/**'
+  - '.github/actions/**'
+  - 'scripts/ci/**'
+  - '.github/path-filters.yml'
   - 'apps/web/**'
   - 'packages/ui/**'
   - 'packages/analysis/**'
@@ -20,6 +24,10 @@ web:
   - 'pnpm-workspace.yaml'
 
 mcp:
+  - '.github/workflows/**'
+  - '.github/actions/**'
+  - 'scripts/ci/**'
+  - '.github/path-filters.yml'
   - 'packages/tools/src/**'
   - 'workers/api/src/index.ts'
   - 'workers/api/src/types.ts'
