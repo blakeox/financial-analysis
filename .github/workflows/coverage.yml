@@ -61,7 +61,7 @@ jobs:
 
       - name: Upload coverage (Codecov)
         if: steps.codecov.outputs.enabled == 'true'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: packages/analysis/coverage/coverage-final.json
           fail_ci_if_error: false
@@ -118,7 +118,7 @@ jobs:
 
       - name: Upload web coverage (Codecov)
         if: steps.codecov.outputs.enabled == 'true'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: apps/web/coverage/vitest/lcov.info
           fail_ci_if_error: false
